@@ -1,0 +1,12 @@
+# Override for hosts without /dev/net/tun (userspace networking mode)
+# Usage: docker compose -f docker-compose.yml -f docker-compose.userspace.yml up -d
+services:
+  tailscale:
+    environment:
+      TS_USERSPACE: "true"
+    devices: !reset []
+    cap_add: !reset []
+    sysctls: !reset {}
+  gateway:
+    environment:
+      ROUTING_MODE: "socks5"

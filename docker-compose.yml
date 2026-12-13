@@ -1,0 +1,79 @@
+services:
+  tailscale:
+    image: tailscale/tailscale:latest
+    container_name: tailscale-gateway-ts
+    hostname: ${TS_HOSTNAME:-tailscale-gateway}
+    restart: unless-stopped
+    environment:
+      TS_AUTHKEY: "${TS_AUTHKEY:-}"
+      TS_STATE_DIR: "/var/lib/tailscale"
+      TS_USERSPACE: "${TS_USERSPACE:-false}"
+      TS_ACCEPT_DNS: "${TS_ACCEPT_DNS:-true}"
+      TS_ROUTES: "${TS_ROUTES:-}"
+      TS_SOCKS5_SERVER: "${TS_INTERNAL_SOCKS5:-127.0.0.1:1055}"
+      TS_OUTBOUND_HTTP_PROXY_LISTEN: "${TS_INTERNAL_HTTP:-127.0.0.1:1056}"
+      TS_EXTRA_ARGS: "${TS_EXTRA_ARGS:-}"
+      TS_ENABLE_HEALTH_CHECK: "true"
+      TS_LOCAL_ADDR_PORT: "127.0.0.1:9002"
+    volumes:
+      - ./state:/var/lib/tailscale
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    sysctls:
+      net.ipv4.ip_forward: "1"
+      net.ipv6.conf.all.forwarding: "1"
+    ports:
+      - "${PROXY_BIND:-127.0.0.1}:${SOCKS5_PORT:-1080}:1080"
+      - "${PROXY_BIND:-127.0.0.1}:${HTTP_PORT:-8080}:8080"
+      - "${STATUS_BIND:-127.0.0.1}:${STATUS_PORT:-9090}:9090"
+    networks:
+      tailnet-bridge:
+        aliases:
+          - gateway
+          - tailscale-gateway
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9002/healthz >/dev/null 2>&1 || tailscale status --peers=false >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: tailscale-gateway:local
+    container_name: tailscale-gateway-proxy
+    restart: unless-stopped
+    network_mode: "service:tailscale"
+    depends_on:
+      tailscale:
+        condition: service_started
+    environment:
+      SOCKS5_LISTEN: "0.0.0.0:1080"
+      HTTP_LISTEN: "0.0.0.0:8080"
+      STATUS_LISTEN: "${STATUS_LISTEN:-0.0.0.0:9090}"
+      PROXY_USER: "${PROXY_USER:-}"
+      PROXY_PASSWORD: "${PROXY_PASSWORD:-}"
+      ROUTING_MODE: "${ROUTING_MODE:-auto}"
+      TS_INTERFACE: "${TS_INTERFACE:-tailscale0}"
+      UPSTREAM_SOCKS5: "${TS_INTERNAL_SOCKS5:-127.0.0.1:1055}"
+      TAILSCALE_DNS: "${TAILSCALE_DNS:-100.100.100.100:53}"
+      MAGICDNS_ALL: "${MAGICDNS_ALL:-false}"
+      PORT_FORWARDS: "${PORT_FORWARDS:-}"
+      VERBOSE: "${VERBOSE:-true}"
+
+  # Example: route ALL traffic of another container through Tailscale:
+  # app-via-tailscale:
+  #   image: curlimages/curl:latest
+  #   network_mode: "service:tailscale"
+  #   depends_on:
+  #     - tailscale
+  #   command: ["sleep", "infinity"]
+
+networks:
+  tailnet-bridge:
+    name: tailscale-gateway-net
