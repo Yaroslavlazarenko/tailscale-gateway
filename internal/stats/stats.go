@@ -28,6 +28,7 @@ type Tracker struct {
 
 	ModeProvider   func() string
 	TunUpProvider  func() bool
+	Version        string
 	Listeners      map[string]string
 	ForwardRules   []ForwardRuleInfo
 	AuthEnabled    bool
@@ -110,6 +111,7 @@ func (t *Tracker) Handler() http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"status":          "ok",
+			"version":         t.Version,
 			"uptime_seconds":  int64(time.Since(t.startedAt).Seconds()),
 			"routing_mode":    mode,
 			"tailscale_tun":   tunUp,

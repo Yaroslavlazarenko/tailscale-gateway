@@ -81,7 +81,8 @@ func (h *HTTPProxyServer) handleConnect(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if _, _, err := net.SplitHostPort(target); err != nil {
-		target = net.JoinHostPort(target, "443")
+		host := strings.TrimPrefix(strings.TrimSuffix(target, "]"), "[")
+		target = net.JoinHostPort(host, "443")
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)

@@ -21,6 +21,8 @@ import (
 	"tailscale-gateway/internal/stats"
 )
 
+const version = "1.0.0"
+
 func envOrDefault(key, def string) string {
 	if v, ok := os.LookupEnv(key); ok {
 		return strings.TrimSpace(v)
@@ -67,7 +69,13 @@ func runHealthcheck(statusListen string) int {
 
 func main() {
 	healthcheck := flag.Bool("healthcheck", false, "run HTTP healthcheck against local status server and exit")
+	showVersion := flag.Bool("version", false, "print gateway version and exit")
 	flag.Parse()
+
+	if *showVersion {
+		fmt.Println(version)
+		return
+	}
 
 	statusListen := envOrDefault("STATUS_LISTEN", "127.0.0.1:9090")
 	if *healthcheck {
@@ -98,14 +106,16 @@ func main() {
 	})
 
 	tracker := stats.NewTracker()
+	tracker.Version = version
 	tracker.ModeProvider = d.EffectiveMode
 	tracker.TunUpProvider = d.IsTunUp
 	tracker.AuthEnabled = creds.Enabled()
 	tracker.UpstreamSOCKS5 = upstreamSOCKS5
 
 	var closers []func()
+	var startStatusServer func()
 
-	// 1. Status & Health server
+	// 1. Status & Health listener (bind early, start serving after routes/listeners are registered)
 	if statusListen != "" && statusListen != "disabled" {
 		statusLn, err := net.Listen("tcp", statusListen)
 		if err != nil {
@@ -115,11 +125,13 @@ func main() {
 			Handler:           tracker.Handler(),
 			ReadHeaderTimeout: 5 * time.Second,
 		}
-		go func() {
-			if err := statusSrv.Serve(statusLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				log.Printf("status server error: %v", err)
-			}
-		}()
+		startStatusServer = func() {
+			go func() {
+				if err := statusSrv.Serve(statusLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+					log.Printf("status server error: %v", err)
+				}
+			}()
+		}
 		closers = append(closers, func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
@@ -195,8 +207,12 @@ func main() {
 		log.Printf("TCP forward listening on %s -> %s", r.Listen, r.Target)
 	}
 
-	log.Printf("Tailscale Gateway started (routing_mode=%s, tun_up=%v, upstream_socks5=%s)",
-		d.EffectiveMode(), d.IsTunUp(), upstreamSOCKS5)
+	if startStatusServer != nil {
+		startStatusServer()
+	}
+
+	log.Printf("Tailscale Gateway v%s started (routing_mode=%s, tun_up=%v, upstream_socks5=%s)",
+		version, d.EffectiveMode(), d.IsTunUp(), upstreamSOCKS5)
 
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)

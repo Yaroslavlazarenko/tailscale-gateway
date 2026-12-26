@@ -3,7 +3,6 @@ package proxy
 import (
 	"bufio"
 	"context"
-	"encoding/binary"
 	"fmt"
 	"io"
 	"net"
@@ -190,5 +189,4 @@ func TestHTTPProxyPlainAndConnect(t *testing.T) {
 	if _, err := io.ReadFull(br, pong[:]); err != nil || string(pong[:]) != "ping" {
 		t.Fatalf("tunnel echo failed: %q err=%v", string(pong[:]), err)
 	}
-	_ = binary.BigEndian
 }

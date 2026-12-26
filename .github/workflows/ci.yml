@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  go:
+    name: Go Vet, Format & Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+
+      - name: Check formatting (gofmt)
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "Unformatted Go files:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Run tests with race detector
+        run: go test -race -v ./...
+
+      - name: Build binary
+        run: CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /tmp/gateway ./cmd/gateway
+
+  validate:
+    name: Scripts, Compose & Docker Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check script permissions and syntax
+        run: |
+          for f in scripts/*.sh; do
+            test -x "$f" || { echo "$f is not executable"; exit 1; }
+          done
+          bash -n scripts/*.sh
+          shellcheck scripts/*.sh
+
+      - name: Validate Docker Compose configs
+        run: |
+          docker compose config --quiet
+          docker compose -f docker-compose.yml -f docker-compose.userspace.yml config --quiet
+
+      - name: Build Docker image
+        run: docker build -t tailscale-gateway:ci .

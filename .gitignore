@@ -2,3 +2,8 @@
 state/
 *.log
 bin/
+gateway
+coverage.out
+coverage.html
+*.test
+.DS_Store
